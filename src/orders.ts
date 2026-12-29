@@ -1,5 +1,6 @@
 import type { Brain, Colleague, Plan, Result, Usage } from "./brain.ts";
 import { explain } from "./brain.ts";
+import { subscription } from "./billing.ts";
 import { transaction, type DB } from "./db.ts";
 import { isManager, MANAGERS, type ManagerKey } from "./managers.ts";
 import { analyseMenu, VERDICTS, type MenuItem } from "./menu.ts";
@@ -68,9 +69,11 @@ export function monthUsage(db: DB, accountId: number, now = new Date()): number 
 }
 
 export class Orders {
-  private db: DB; private brain: Brain; private limit: number;
+  private db: DB; private brain: Brain; private limit: number; private proLimit: number;
   private running = new Map<number, Promise<void>>();
-  constructor(db: DB, brain: Brain, limit: number) { this.db = db; this.brain = brain; this.limit = limit; }
+  constructor(db: DB, brain: Brain, limit: number, proLimit = 100) { this.db = db; this.brain = brain; this.limit = limit; this.proLimit = proLimit; }
+
+  limitFor(accountId: number): number { return subscription(this.db, accountId).pro ? this.proLimit : this.limit; }
 
   /** بعد إعادة تشغيل الخادم: الطلبات المقطوعة تتوقف بوضوح ويمكن إكمالها من حيث وصلت. */
   recover(): void {
@@ -85,9 +88,9 @@ export class Orders {
 
   create(accountId: number, text: string, parentId: number | null): number {
     this.assertIdle(accountId);
-    const plan = this.db.prepare("SELECT plan FROM accounts WHERE id = ?").get(accountId)!.plan;
-    if (plan === "free" && monthUsage(this.db, accountId) >= this.limit)
-      throw new OrderError(402, `وصلت حد الباقة المجانية: ${this.limit} طلبات بالشهر. يتجدد أول الشهر القادم.`);
+    const limit = this.limitFor(accountId);
+    if (monthUsage(this.db, accountId) >= limit)
+      throw new OrderError(402, `وصلت حد باقتك: ${limit} طلب بالشهر. يتجدد أول الشهر القادم${subscription(this.db, accountId).pro ? "" : "، أو اشترك من صفحة الاشتراك"}.`);
     if (parentId !== null && !this.db.prepare("SELECT 1 FROM orders WHERE id = ? AND account_id = ? AND status = 'done'").get(parentId, accountId))
       throw new OrderError(404, "الطلب السابق غير موجود أو لم يكتمل.");
     const number = Number(this.db.prepare("SELECT COALESCE(MAX(number), 0) + 1 n FROM orders WHERE account_id = ?").get(accountId)!.n);

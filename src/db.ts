@@ -39,9 +39,18 @@ export function openDb(path: string): DB {
       title TEXT NOT NULL, how TEXT NOT NULL, who TEXT NOT NULL, bucket TEXT NOT NULL,
       cost TEXT NOT NULL, measure TEXT NOT NULL, manager TEXT NOT NULL, done_at INTEGER
     );
+    CREATE TABLE IF NOT EXISTS payments (
+      id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      ref TEXT NOT NULL UNIQUE, provider TEXT NOT NULL, provider_id TEXT NOT NULL, amount INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending', code TEXT NOT NULL, qr TEXT NOT NULL, link TEXT NOT NULL,
+      valid_until INTEGER NOT NULL, created_at INTEGER NOT NULL, paid_at INTEGER, UNIQUE (provider, provider_id)
+    );
     CREATE INDEX IF NOT EXISTS idx_menu_account ON menu_items(account_id);
     CREATE INDEX IF NOT EXISTS idx_actions_account ON actions(account_id);
   `);
+  // قواعد أُنشئت قبل إضافة الاشتراكات
+  if (!db.prepare("PRAGMA table_info(accounts)").all().some((c) => c.name === "plan_until"))
+    db.exec("ALTER TABLE accounts ADD COLUMN plan_until INTEGER");
   return db;
 }
 

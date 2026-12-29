@@ -52,7 +52,7 @@ function prose(text) {
   return out;
 }
 
-const NAV = [["orders", "الطلبات"], ["steps", "الخطوات"], ["menu", "المنيو"], ["team", "المدراء"], ["profile", "ملف المحل"]];
+const NAV = [["orders", "الطلبات"], ["steps", "الخطوات"], ["menu", "المنيو"], ["team", "المدراء"], ["profile", "ملف المحل"], ["plan", "الاشتراك"]];
 function shell(active, ...content) {
   app.replaceChildren(
     pub.demo ? h("div", { cls: "demo" }, "وضع تجريبي: الأجوبة أمثلة ثابتة وليست تحليلاً لمحلك") : "",
@@ -122,7 +122,7 @@ function composer(parent) {
   if (!parent) ta.addEventListener("input", () => { draft = ta.value; });
   const f = form(async (d) => { const { number } = await api("/orders", "POST", { text: d.text, ...(parent && { parent }) }); draft = ""; location.hash = "#/orders/" + number; },
     h("div", { cls: "composer" }, ta, h("div", { cls: "row" }, h("button", { cls: "btn", type: "submit" }, "أرسل للفريق"),
-      me.plan === "free" && h("span", { cls: "muted small" }, `استخدمت ${me.used} من ${me.limit} طلبات هذا الشهر`))));
+      h("span", { cls: "muted small" }, `استخدمت ${me.used} من ${me.limit} طلب هذا الشهر. `, me.plan === "free" && h("a", { href: "#/plan" }, "زيد طلباتك")))));
   return { f, ta };
 }
 async function ordersPage(v) {
@@ -231,6 +231,34 @@ async function menuPage(v, editing) {
           h("td", null, h("button", { cls: "link", "aria-label": "عدّل " + i.name, onclick: async () => { await menuPage(v, i.id); app.querySelector("[name=name]").focus(); } }, "عدّل"), h("button", { cls: "link", "aria-label": "احذف " + i.name, onclick: async () => { if (confirm(`تحذف «${i.name}»؟`)) { await api("/menu/" + i.id, "DELETE"); menuPage(v); } } }, "احذف")))))))]);
 }
 
+const PAY = { pending: "بانتظار الدفع", paid: "مدفوعة", declined: "ملغية أو منتهية", review: "قيد المراجعة" };
+const day = (t) => new Intl.DateTimeFormat("ar-IQ-u-nu-latn", { dateStyle: "long" }).format(t);
+async function planPage(v, payId) {
+  clearTimeout(timer);
+  // الدفعة أولاً: قراءتها تؤكدها عند المصرف، وبعدها نقرأ الاشتراك المحدّث
+  const pay = payId ? await api("/payments/" + payId) : null; const p = await api("/plan"); if (v !== view) return;
+  const buy = h("button", { cls: "btn", onclick: async () => {
+    buy.disabled = true;
+    try { const { id } = await api("/payments", "POST"); await planPage(v, id); } catch (x) { toast(x.message); buy.disabled = false; }
+  } }, p.pro ? `جدّد ${p.days} يوم` : `اشترك ${p.days} يوم`);
+  const waiting = pay?.status === "pending";
+  shell("plan", h("h1", null, "الاشتراك"),
+    h("p", null, !p.pro ? `أنت على الباقة المجانية: ${p.limit} طلب بالشهر.` : p.until ? `اشتراكك فعّال لغاية ${day(p.until)}: ${p.proLimit} طلب بالشهر.` : `اشتراكك مفتوح: ${p.proLimit} طلب بالشهر.`),
+    pay?.status === "paid" && h("p", { role: "status" }, h("strong", null, "وصلت الدفعة وتفعّل اشتراكك.")),
+    pay && ["declined", "review"].includes(pay.status) && h("p", { cls: "warn", role: "status" }, pay.status === "declined" ? "الدفعة انلغت أو انتهى وقتها. تكدر تبدأ وحدة جديدة." : "المبلغ الواصل يختلف عن المطلوب. راح نراجعها يدوياً."),
+    waiting ? h("section", { cls: "sheet stack" }, h("h2", null, `ادفع ${num(pay.amount)} دينار`),
+        pub.demo && h("p", { cls: "warn" }, "تجربة: ما ينسحب أي مبلغ، وتتأكد الدفعة وحدها بعد ثواني."),
+        safeUrl(pay.link) && h("div", null, h("a", { cls: "btn", href: pay.link }, p.provider === "qi" ? "ادفع ببطاقتك" : "افتح تطبيق FIB")),
+        /^data:image\//.test(pay.qr) && h("div", { cls: "stack" }, h("p", null, "أو امسح الرمز من التطبيق على موبايلك:"), h("img", { src: pay.qr, alt: "رمز الدفع", width: 220, height: 220 })),
+        pay.code && h("p", null, "اكتب هذا الرمز بالتطبيق: ", h("strong", { dir: "ltr" }, pay.code)),
+        h("p", { cls: "muted", role: "status" }, "ننتظر تأكيد الدفع. الصفحة تتحدث وحدها."))
+      : p.price === null ? h("p", { cls: "muted" }, "الدفع الإلكتروني غير مفعّل بعد.")
+      : !(p.pro && !p.until) && h("section", { cls: "sheet stack" }, h("h2", null, `${num(p.price)} دينار لكل ${p.days} يوم`),
+        h("p", null, `${p.proLimit} طلب بالشهر بدل ${p.limit}. ${{ qi: "الدفع ببطاقتك على صفحة كي كارد الآمنة، وبيانات البطاقة ما توصلنا.", fib: "الدفع من تطبيق مصرف العراق الأول FIB." }[p.provider] ?? ""} ما يتجدد وحده: أنت تقرر كل مرة.`), h("div", null, buy)),
+    p.payments.length > 0 && h("section", { cls: "stack" }, h("h2", null, "دفعاتك"), h("ul", { cls: "rows" }, p.payments.map((x) => h("li", null, h("span", { cls: "print no" }, String(x.id)), h("span", null, `${num(x.amount)} دينار، ${day(x.createdAt)}`), h("span", { cls: "small muted" }, PAY[x.status]))))));
+  if (waiting) timer = setTimeout(() => planPage(v, payId).catch((x) => { if (v === view) { toast(x.message); timer = setTimeout(() => planPage(v, payId).catch(() => {}), 8000); } }), 4000);
+}
+
 function teamPage() {
   shell("team", h("h1", null, "منو مسؤول عن شنو"), h("p", { cls: "prose" }, "ما تحتاج تختار مدير. اكتب طلبك، والمدير العام يوزعه ويرتبه. وإذا تريد واحد معيّن، اذكره بالطلب."),
     h("ul", { cls: "team" }, h("li", null, h("h2", null, "المدير العام"), h("p", null, "يستلم كل طلب، يفهم المشكلة، يقسمها على المدراء بالترتيب الصحيح، ويرجعلك بجواب واحد.")),
@@ -247,6 +275,10 @@ async function render() {
     else if (page === "steps") await stepsPage(v);
     else if (page === "menu") await menuPage(v);
     else if (page === "team") teamPage();
+    else if (page === "plan") {
+      const last = (await api("/plan")).payments[0]; if (v !== view) return;
+      await planPage(v, last?.status === "pending" ? last.id : undefined);
+    }
     else if (page === "profile") profilePage();
     else await ordersPage(v);
   } catch (e) { if (v === view && me) shell(page, h("p", { cls: "err" }, e.message), h("div", null, h("button", { cls: "btn", onclick: render }, "جرّب مرة ثانية"))); }

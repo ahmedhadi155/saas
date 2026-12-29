@@ -2,6 +2,8 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { createSession, endSession, hashPassword, SESSION_DAYS, sessionAccount, verifyPassword } from "./auth.ts";
+import { PERIOD_DAYS, subscription, type Billing } from "./billing.ts";
+import { UserFacingError } from "./brain.ts";
 import type { DB } from "./db.ts";
 import { MANAGERS } from "./managers.ts";
 import { analyseMenu, VERDICTS } from "./menu.ts";
@@ -29,10 +31,10 @@ const OrderInput = z.object({
   parent: z.number().int().optional(),
 });
 
-interface Options { orders: Orders; demo: boolean; limit: number; secureCookies?: boolean; trustProxy?: boolean }
+interface Options { orders: Orders; demo: boolean; limit: number; proLimit?: number; billing?: Billing | null; secureCookies?: boolean; trustProxy?: boolean }
 const dir = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
-export function createApp(db: DB, { orders, demo, limit, secureCookies = false, trustProxy = false }: Options) {
+export function createApp(db: DB, { orders, demo, limit, proLimit = 100, billing = null, secureCookies = false, trustProxy = false }: Options) {
   const app = express();
   app.disable("x-powered-by");
   if (trustProxy) app.set("trust proxy", 1);
@@ -47,8 +49,15 @@ export function createApp(db: DB, { orders, demo, limit, secureCookies = false, 
   app.use("/fonts/handjet", express.static(dir("../node_modules/@fontsource/handjet/files")));
   app.use("/fonts/plex", express.static(dir("../node_modules/@fontsource/ibm-plex-sans-arabic/files")));
 
+  // بوابة الدفع قد تضيف معلومات للرابط، لذلك نرجع الزبون لصفحة نظيفة
+  app.get("/payment-done", (_req, res) => { res.redirect("/#/plan"); });
+
   const api = express.Router();
   app.use("/api", api);
+  // إشعار المصرف: بلا جلسة، ومحتواه مُهمل عمداً. الرابط يحمل رمزاً عشوائياً خاصاً بالدفعة.
+  api.post("/payments/callback/:ref", async (req, res) => {
+    res.status(billing && (await billing.notified(req.params.ref)) ? 200 : 404).end();
+  });
   api.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
     // اشتراط JSON مع SameSite يمنع المواقع الأخرى من إرسال أوامر باسم المستخدم
@@ -100,12 +109,28 @@ export function createApp(db: DB, { orders, demo, limit, secureCookies = false, 
   const me = (res: Response) => res.locals.account as number;
 
   api.get("/me", (_req, res) => {
-    const a = db.prepare("SELECT email, plan FROM accounts WHERE id = ?").get(me(res))!;
-    res.json({ email: a.email, plan: a.plan, profile: getProfile(db, me(res)), used: monthUsage(db, me(res)), limit });
+    const a = db.prepare("SELECT email FROM accounts WHERE id = ?").get(me(res))!;
+    res.json({ email: a.email, plan: subscription(db, me(res)).pro ? "pro" : "free", profile: getProfile(db, me(res)), used: monthUsage(db, me(res)), limit: orders.limitFor(me(res)) });
   });
   api.put("/profile", (req, res) => {
     db.prepare("UPDATE accounts SET profile = ? WHERE id = ?").run(JSON.stringify(ProfileInput.parse(req.body)), me(res));
     res.json({ ok: true });
+  });
+
+  api.get("/plan", (_req, res) => {
+    res.json({ ...subscription(db, me(res)), price: billing?.price ?? null, provider: billing?.provider ?? null, days: PERIOD_DAYS, limit, proLimit, payments: billing?.history(me(res)) ?? [] });
+  });
+  const checkouts = new Map<number, number>();
+  api.post("/payments", async (_req, res) => {
+    if (!billing) throw new OrderError(503, "الدفع الإلكتروني غير مفعّل بعد.");
+    if (Date.now() - (checkouts.get(me(res)) ?? 0) < 3000) throw new OrderError(429, "انتظر ثواني وجرّب.");
+    checkouts.set(me(res), Date.now());
+    res.status(201).json({ id: await billing.checkout(me(res)) });
+  });
+  api.get("/payments/:id", async (req, res) => {
+    const p = await billing?.get(me(res), Number(req.params.id));
+    if (!p) throw new OrderError(404, "الدفعة غير موجودة.");
+    res.json(p);
   });
 
   api.get("/menu", (_req, res) => {
@@ -155,6 +180,7 @@ export function createApp(db: DB, { orders, demo, limit, secureCookies = false, 
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof OrderError) { res.status(err.status).json({ error: err.message }); return; }
+    if (err instanceof UserFacingError) { res.status(400).json({ error: err.message }); return; }
     if (err instanceof z.ZodError) { res.status(400).json({ error: err.issues[0]?.message ?? "البيانات غير صحيحة." }); return; }
     const status = (err as { status?: number }).status;
     if (status && status < 500) { res.status(status).json({ error: "البيانات غير صحيحة." }); return; }

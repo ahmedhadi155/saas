@@ -1,17 +1,40 @@
 import { createApp } from "./app.ts";
+import { Billing, DemoGateway, FibGateway, QiGateway } from "./billing.ts";
 import { ClaudeBrain } from "./brain.ts";
-import { openDb } from "./db.ts";
+import { openDb, type DB } from "./db.ts";
 import { DemoBrain } from "./demo.ts";
 import { Orders } from "./orders.ts";
 
-const demo = process.env.DEMO === "1";
-const limit = Number(process.env.FREE_ORDERS_PER_MONTH || 10);
-const port = Number(process.env.PORT || 3000);
-const db = openDb(process.env.DB_PATH || "bon.db");
-const orders = new Orders(db, demo ? new DemoBrain() : new ClaudeBrain(), limit);
+const env = process.env;
+const demo = env.DEMO === "1";
+const limit = Number(env.FREE_ORDERS_PER_MONTH || 10);
+const proLimit = Number(env.PRO_ORDERS_PER_MONTH || 100);
+const port = Number(env.PORT || 3000);
+
+function setupBilling(db: DB): Billing | null {
+  if (demo) return new Billing(db, new DemoGateway(), 25000, `http://localhost:${port}`);
+  const provider = env.PAYMENT_PROVIDER;
+  if (!provider) return null;
+  const need = (k: string) => { if (!env[k]) throw new Error(`الدفع يحتاج ${k} في ملف .env`); return env[k]!; };
+  const publicUrl = need("PUBLIC_URL");
+  if (!publicUrl.startsWith("https://")) throw new Error("الدفع يحتاج PUBLIC_URL يبدأ بـ https:// حتى تصل إشعاراته.");
+  const price = Number(need("PRO_PRICE_IQD"));
+  if (provider === "qi") return new Billing(db, new QiGateway(need("QI_API_URL"), need("QI_USERNAME"), need("QI_PASSWORD"), need("QI_TERMINAL_ID")), price, publicUrl);
+  if (provider === "fib") {
+    const fib = env.FIB_ENV || "stage";
+    if (fib !== "stage" && fib !== "prod") throw new Error("FIB_ENV يقبل stage أو prod فقط.");
+    return new Billing(db, new FibGateway(need("FIB_CLIENT_ID"), need("FIB_CLIENT_SECRET"), fib), price, publicUrl);
+  }
+  throw new Error("PAYMENT_PROVIDER يقبل qi أو fib.");
+}
+
+const db = openDb(env.DB_PATH || "bon.db");
+const billing = setupBilling(db);
+const orders = new Orders(db, demo ? new DemoBrain() : new ClaudeBrain(), limit, proLimit);
 orders.recover();
-createApp(db, { orders, demo, limit, secureCookies: process.env.SECURE_COOKIES === "1", trustProxy: process.env.TRUST_PROXY === "1" })
+if (billing) setInterval(() => void billing.sweep(), 5 * 60e3).unref();
+createApp(db, { orders, demo, limit, proLimit, billing, secureCookies: env.SECURE_COOKIES === "1", trustProxy: env.TRUST_PROXY === "1" })
   .listen(port, (err?: Error) => {
     if (err) throw err;
-    console.log(`بون يعمل على http://localhost:${port}${demo ? " (وضع تجريبي: أجوبة ثابتة)" : ""}`);
+    console.log(`بون يعمل على http://localhost:${port}${demo ? " (وضع تجريبي: أجوبة ثابتة)" : ""}. الدفع: ${demo ? "تجريبي" : (billing?.provider ?? "غير مفعّل")}`);
   });
