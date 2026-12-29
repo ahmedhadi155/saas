@@ -1,0 +1,167 @@
+import express, { type NextFunction, type Request, type Response } from "express";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { createSession, endSession, hashPassword, SESSION_DAYS, sessionAccount, verifyPassword } from "./auth.ts";
+import type { DB } from "./db.ts";
+import { MANAGERS } from "./managers.ts";
+import { analyseMenu, VERDICTS } from "./menu.ts";
+import { getProfile, menuItems, monthUsage, OrderError, Orders } from "./orders.ts";
+
+const Credentials = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email("اكتب إيميل صحيح.")).pipe(z.string().max(200)),
+  password: z.string().min(8, "كلمة السر لازم 8 أحرف أو أكثر.").max(200),
+});
+const short = z.string().trim().max(300).optional();
+const ProfileInput = z.object({
+  name: z.string().trim().min(1, "اكتب اسم المحل.").max(120), kind: z.string().trim().min(1, "اختر نوع المحل.").max(60),
+  city: z.string().trim().min(1, "اكتب المدينة.").max(120), area: short, currency: z.string().trim().min(1, "اكتب العملة.").max(20),
+  audience: short, hours: short, seats: short, staff: short, challenge: z.string().trim().max(1000).optional(),
+  fixedCosts: z.number().min(0, "المصاريف لا تكون بالسالب.").max(1e12).optional(),
+});
+const ItemInput = z.object({
+  name: z.string().trim().min(1, "اكتب اسم الصنف.").max(120),
+  price: z.number("اكتب السعر رقماً.").positive("السعر لازم أكبر من صفر.").max(1e9),
+  cost: z.number("اكتب الكلفة رقماً.").min(0, "الكلفة لا تكون بالسالب.").max(1e9),
+  units: z.number("اكتب المبيعات رقماً.").min(0, "المبيعات لا تكون بالسالب.").max(1e7),
+});
+const OrderInput = z.object({
+  text: z.string().trim().min(5, "اكتب طلبك بجملة واضحة.").max(3000, "الطلب طويل. اختصره إلى 3000 حرف."),
+  parent: z.number().int().optional(),
+});
+
+interface Options { orders: Orders; demo: boolean; limit: number; secureCookies?: boolean; trustProxy?: boolean }
+const dir = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+
+export function createApp(db: DB, { orders, demo, limit, secureCookies = false, trustProxy = false }: Options) {
+  const app = express();
+  app.disable("x-powered-by");
+  if (trustProxy) app.set("trust proxy", 1);
+  app.use((_req, res, next) => {
+    res.set({
+      "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
+    });
+    next();
+  });
+  app.use(express.static(dir("../public")));
+  app.use("/fonts/handjet", express.static(dir("../node_modules/@fontsource/handjet/files")));
+  app.use("/fonts/plex", express.static(dir("../node_modules/@fontsource/ibm-plex-sans-arabic/files")));
+
+  const api = express.Router();
+  app.use("/api", api);
+  api.use((req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    // اشتراط JSON مع SameSite يمنع المواقع الأخرى من إرسال أوامر باسم المستخدم
+    if (req.method !== "GET" && !req.is("application/json")) { res.status(415).json({ error: "صيغة الطلب غير مدعومة." }); return; }
+    next();
+  });
+  api.use(express.json({ limit: "64kb" }));
+
+  const token = (req: Request) => /(?:^|;\s*)bon=([^;]+)/.exec(req.headers.cookie ?? "")?.[1];
+  const signIn = (res: Response, id: number) =>
+    res.cookie("bon", createSession(db, id), { httpOnly: true, sameSite: "lax", secure: secureCookies, maxAge: SESSION_DAYS * 864e5 });
+
+  const attempts = new Map<string, { n: number; until: number }>();
+  const throttle = (req: Request, res: Response, next: NextFunction) => {
+    const now = Date.now();
+    if (attempts.size > 5000) for (const [k, v] of attempts) if (v.until < now) attempts.delete(k);
+    const key = req.ip ?? "?";
+    const a = attempts.get(key);
+    const cur = a && a.until > now ? a : { n: 0, until: now + 15 * 60e3 };
+    cur.n++;
+    attempts.set(key, cur);
+    if (cur.n > 20) { res.status(429).json({ error: "محاولات كثيرة. جرّب بعد ربع ساعة." }); return; }
+    next();
+  };
+
+  api.get("/public", (_req, res) => { res.json({ demo, limit, managers: MANAGERS_PUBLIC }); });
+
+  api.post("/signup", throttle, async (req, res) => {
+    const { email, password } = Credentials.parse(req.body);
+    const hash = await hashPassword(password);
+    const r = db.prepare("INSERT INTO accounts (email, password, created_at) VALUES (?, ?, ?) ON CONFLICT (email) DO NOTHING").run(email, hash, Date.now());
+    if (r.changes === 0) throw new OrderError(409, "هذا الإيميل مسجل. ادخل بحسابك.");
+    signIn(res, Number(r.lastInsertRowid)).json({ ok: true });
+  });
+  api.post("/login", throttle, async (req, res) => {
+    const { email, password } = Credentials.parse(req.body);
+    const row = db.prepare("SELECT id, password FROM accounts WHERE email = ?").get(email);
+    if (!(await verifyPassword(password, row ? String(row.password) : undefined))) throw new OrderError(401, "الإيميل أو كلمة السر غير صحيحة.");
+    signIn(res, Number(row!.id)).json({ ok: true });
+  });
+  api.post("/logout", (req, res) => { endSession(db, token(req)); res.clearCookie("bon").json({ ok: true }); });
+
+  api.use((req, res, next) => {
+    const id = sessionAccount(db, token(req));
+    if (id === null) { res.status(401).json({ error: "ادخل بحسابك أولاً." }); return; }
+    res.locals.account = id;
+    next();
+  });
+  const me = (res: Response) => res.locals.account as number;
+
+  api.get("/me", (_req, res) => {
+    const a = db.prepare("SELECT email, plan FROM accounts WHERE id = ?").get(me(res))!;
+    res.json({ email: a.email, plan: a.plan, profile: getProfile(db, me(res)), used: monthUsage(db, me(res)), limit });
+  });
+  api.put("/profile", (req, res) => {
+    db.prepare("UPDATE accounts SET profile = ? WHERE id = ?").run(JSON.stringify(ProfileInput.parse(req.body)), me(res));
+    res.json({ ok: true });
+  });
+
+  api.get("/menu", (_req, res) => {
+    const p = getProfile(db, me(res));
+    res.json({ ...analyseMenu(menuItems(db, me(res)), p.fixedCosts ?? 0), currency: p.currency ?? "", verdicts: VERDICTS });
+  });
+  api.post("/menu", (req, res) => {
+    const i = ItemInput.parse(req.body);
+    if (menuItems(db, me(res)).length >= 200) throw new OrderError(400, "الحد 200 صنف.");
+    db.prepare("INSERT INTO menu_items (account_id, name, price, cost, units) VALUES (?, ?, ?, ?, ?)").run(me(res), i.name, i.price, i.cost, i.units);
+    res.json({ ok: true });
+  });
+  api.put("/menu/:id", (req, res) => {
+    const i = ItemInput.parse(req.body);
+    const r = db.prepare("UPDATE menu_items SET name = ?, price = ?, cost = ?, units = ? WHERE id = ? AND account_id = ?").run(i.name, i.price, i.cost, i.units, Number(req.params.id), me(res));
+    if (r.changes === 0) throw new OrderError(404, "الصنف غير موجود.");
+    res.json({ ok: true });
+  });
+  api.delete("/menu/:id", (req, res) => {
+    db.prepare("DELETE FROM menu_items WHERE id = ? AND account_id = ?").run(Number(req.params.id), me(res));
+    res.json({ ok: true });
+  });
+
+  api.get("/orders", (_req, res) => { res.json(orders.list(me(res))); });
+  api.post("/orders", (req, res) => {
+    const { text, parent } = OrderInput.parse(req.body);
+    if (!getProfile(db, me(res)).name) throw new OrderError(400, "كمّل ملف محلك أولاً حتى يفهمك الفريق.");
+    let parentId: number | null = null;
+    if (parent !== undefined) {
+      const row = db.prepare("SELECT id FROM orders WHERE account_id = ? AND number = ?").get(me(res), parent);
+      if (!row) throw new OrderError(404, "الطلب السابق غير موجود.");
+      parentId = Number(row.id);
+    }
+    res.status(201).json({ number: orders.create(me(res), text, parentId) });
+  });
+  api.get("/orders/:n", (req, res) => { res.json(orders.get(me(res), Number(req.params.n))); });
+  api.post("/orders/:n/retry", (req, res) => { orders.retry(me(res), Number(req.params.n)); res.json({ ok: true }); });
+
+  api.get("/actions", (_req, res) => { res.json(orders.actions(me(res))); });
+  api.patch("/actions/:id", (req, res) => {
+    const { done } = z.object({ done: z.boolean() }).parse(req.body);
+    const r = db.prepare("UPDATE actions SET done_at = ? WHERE id = ? AND account_id = ?").run(done ? Date.now() : null, Number(req.params.id), me(res));
+    if (r.changes === 0) throw new OrderError(404, "الخطوة غير موجودة.");
+    res.json({ ok: true });
+  });
+  api.use((_req, res) => { res.status(404).json({ error: "غير موجود." }); });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof OrderError) { res.status(err.status).json({ error: err.message }); return; }
+    if (err instanceof z.ZodError) { res.status(400).json({ error: err.issues[0]?.message ?? "البيانات غير صحيحة." }); return; }
+    const status = (err as { status?: number }).status;
+    if (status && status < 500) { res.status(status).json({ error: "البيانات غير صحيحة." }); return; }
+    console.error(err);
+    res.status(500).json({ error: "صار خطأ بالخادم. جرّب مرة ثانية." });
+  });
+  return app;
+}
+
+const MANAGERS_PUBLIC = Object.entries(MANAGERS).map(([key, m]) => ({ key, name: m.name, duty: m.duty, example: m.example }));
