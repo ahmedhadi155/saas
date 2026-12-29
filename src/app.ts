@@ -38,13 +38,14 @@ const Reset = Credentials.pick({ password: true }).extend({ token: z.string().ma
 interface Options {
   /** mailer: بدونه يتوقف التأكيد والاسترجاع. requireVerified: يمنع الطلبات والدفع قبل تأكيد الإيميل */
   mailer?: Mailer | null; publicUrl?: string; requireVerified?: boolean;
-  orders: Orders; demo: boolean; limit: number; proLimit?: number; billing?: Billing | null; secureCookies?: boolean; trustProxy?: boolean }
+  orders: Orders; demo: boolean; limit: number; proLimit?: number; billing?: Billing | null; secureCookies?: boolean; /** عدد البروكسيات أمام الخادم */ trustProxy?: number }
 const dir = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
-export function createApp(db: DB, { orders, demo, limit, proLimit = 100, billing = null, mailer = null, publicUrl = "", requireVerified = false, secureCookies = false, trustProxy = false }: Options) {
+export function createApp(db: DB, { orders, demo, limit, proLimit = 100, billing = null, mailer = null, publicUrl = "", requireVerified = false, secureCookies = false, trustProxy = 0 }: Options) {
   const app = express();
   app.disable("x-powered-by");
-  if (trustProxy) app.set("trust proxy", 1);
+  if (trustProxy) app.set("trust proxy", trustProxy);
+  app.get("/healthz", (_req, res) => { db.prepare("SELECT 1").get(); res.type("text").send("ok"); });
   app.use((_req, res, next) => {
     res.set({
       "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -60,6 +61,17 @@ export function createApp(db: DB, { orders, demo, limit, proLimit = 100, billing
   app.get("/payment-done", (_req, res) => { res.redirect("/#/plan"); });
 
   const api = express.Router();
+  // حد المحاولات يعتمد على عنوان الزائر، فنطبع العدد الصحيح مرة واحدة (بلا العناوين نفسها)
+  let proxiesLogged = false;
+  api.use((req, _res, next) => {
+    const seen = req.headers["x-forwarded-for"];
+    if (!proxiesLogged && seen) {
+      proxiesLogged = true;
+      const n = String(seen).split(",").length;
+      console.log(`[بروكسي] عددها ${n} وTRUST_PROXY=${trustProxy}${n === trustProxy ? "، مضبوط" : `. اجعل TRUST_PROXY=${n} إذا كان هذا أول طلب من متصفحك أنت`}`);
+    }
+    next();
+  });
   app.use("/api", api);
   // إشعار المصرف: بلا جلسة، ومحتواه مُهمل عمداً. الرابط يحمل رمزاً عشوائياً خاصاً بالدفعة.
   api.post("/payments/callback/:ref", async (req, res) => {

@@ -1,0 +1,30 @@
+# نشر «بون» على Render. الخطوات في README تحت «النشر».
+services:
+  - type: web
+    name: bon
+    runtime: node
+    region: frankfurt
+    plan: 0.5c-512mb
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: node --disable-warning=ExperimentalWarning src/index.ts
+    healthCheckPath: /healthz
+    # لا يُنشر إلا بعد نجاح الاختبارات على GitHub
+    autoDeployTrigger: checksPass
+    disk:
+      name: bon-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /data
+      - key: SECURE_COOKIES
+        value: "1"
+      # اكتب 1 أول مرة لتجربة الموقع بلا مفاتيح، ثم غيّره إلى 0 من صفحة Environment
+      - key: DEMO
+        sync: false
+      # بقية القيم (TRUST_PROXY والمفاتيح) تُضاف من صفحة Environment، ولا تُكتب هنا لأن المستودع عام
