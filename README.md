@@ -45,7 +45,9 @@ npm start              # http://localhost:3000
 
 البوابة الموصى بها **كي كارد Qi**: الزبون يدفع ببطاقته على صفحتهم، وبيانات البطاقة ما تمر بخادمك. ومتوفر بديل: **مصرف العراق الأول FIB** لمن يدفع من تطبيقه. الدفع كل 30 يوماً، ولا يوجد سحب تلقائي.
 
-1. جرّب ببيانات كي كارد التجريبية المنشورة في https://developers-gate.qi.iq/docs/api-auth/sandbox-test مع `PAYMENT_PROVIDER=qi` و`PRO_PRICE_IQD` و`PUBLIC_URL`.
+الاشتراك: **25,000 دينار لكل 30 يوماً، و100 طلب بالشهر**. يتغيران من `PRO_PRICE_IQD` و`PRO_ORDERS_PER_MONTH`.
+
+1. جرّب ببيانات كي كارد التجريبية المنشورة في https://developers-gate.qi.iq/docs/api-auth/sandbox-test مع `PAYMENT_PROVIDER=qi` و`PUBLIC_URL`.
 2. افتح حساب تاجر مع كي كارد، واستلم `QI_API_URL` للإنتاج واسم المستخدم وكلمة السر ورقم الطرفية.
 3. ضعها في `.env` وجرّب دفعة حقيقية صغيرة قبل الإطلاق.
 

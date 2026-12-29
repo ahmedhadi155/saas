@@ -9,16 +9,16 @@ const env = process.env;
 const demo = env.DEMO === "1";
 const limit = Number(env.FREE_ORDERS_PER_MONTH || 10);
 const proLimit = Number(env.PRO_ORDERS_PER_MONTH || 100);
+const price = Number(env.PRO_PRICE_IQD || 25000);
 const port = Number(env.PORT || 3000);
 
 function setupBilling(db: DB): Billing | null {
-  if (demo) return new Billing(db, new DemoGateway(), 25000, `http://localhost:${port}`);
+  if (demo) return new Billing(db, new DemoGateway(), price, `http://localhost:${port}`);
   const provider = env.PAYMENT_PROVIDER;
   if (!provider) return null;
   const need = (k: string) => { if (!env[k]) throw new Error(`الدفع يحتاج ${k} في ملف .env`); return env[k]!; };
   const publicUrl = need("PUBLIC_URL");
   if (!publicUrl.startsWith("https://")) throw new Error("الدفع يحتاج PUBLIC_URL يبدأ بـ https:// حتى تصل إشعاراته.");
-  const price = Number(need("PRO_PRICE_IQD"));
   if (provider === "qi") return new Billing(db, new QiGateway(need("QI_API_URL"), need("QI_USERNAME"), need("QI_PASSWORD"), need("QI_TERMINAL_ID")), price, publicUrl);
   if (provider === "fib") {
     const fib = env.FIB_ENV || "stage";
