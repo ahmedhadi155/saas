@@ -1,10 +1,11 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { createSession, endSession, hashPassword, SESSION_DAYS, sessionAccount, verifyPassword } from "./auth.ts";
+import { createEmailToken, createSession, dropEmailToken, endSession, hashPassword, resetPassword, SESSION_DAYS, sessionAccount, verifyEmail, verifyPassword, type TokenKind } from "./auth.ts";
 import { PERIOD_DAYS, subscription, type Billing } from "./billing.ts";
 import { UserFacingError } from "./brain.ts";
 import type { DB } from "./db.ts";
+import { resetMail, verifyMail, type Mailer } from "./mail.ts";
 import { MANAGERS } from "./managers.ts";
 import { analyseMenu, VERDICTS } from "./menu.ts";
 import { getProfile, menuItems, monthUsage, OrderError, Orders } from "./orders.ts";
@@ -31,10 +32,16 @@ const OrderInput = z.object({
   parent: z.number().int().optional(),
 });
 
-interface Options { orders: Orders; demo: boolean; limit: number; proLimit?: number; billing?: Billing | null; secureCookies?: boolean; trustProxy?: boolean }
+const Forgot = Credentials.pick({ email: true });
+const Reset = Credentials.pick({ password: true }).extend({ token: z.string().max(100) });
+
+interface Options {
+  /** mailer: بدونه يتوقف التأكيد والاسترجاع. requireVerified: يمنع الطلبات والدفع قبل تأكيد الإيميل */
+  mailer?: Mailer | null; publicUrl?: string; requireVerified?: boolean;
+  orders: Orders; demo: boolean; limit: number; proLimit?: number; billing?: Billing | null; secureCookies?: boolean; trustProxy?: boolean }
 const dir = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
-export function createApp(db: DB, { orders, demo, limit, proLimit = 100, billing = null, secureCookies = false, trustProxy = false }: Options) {
+export function createApp(db: DB, { orders, demo, limit, proLimit = 100, billing = null, mailer = null, publicUrl = "", requireVerified = false, secureCookies = false, trustProxy = false }: Options) {
   const app = express();
   app.disable("x-powered-by");
   if (trustProxy) app.set("trust proxy", 1);
@@ -83,14 +90,45 @@ export function createApp(db: DB, { orders, demo, limit, proLimit = 100, billing
     next();
   };
 
-  api.get("/public", (_req, res) => { res.json({ demo, limit, managers: MANAGERS_PUBLIC }); });
+  /** الرابط من إعدادات الخادم لا من الطلب، والرمز بعد # حتى لا يظهر بسجلات الخوادم. */
+  const sendLink = async (id: number, email: string, kind: TokenKind): Promise<"sent" | "wait"> => {
+    const t = createEmailToken(db, id, kind);
+    if (!t) return "wait";
+    const url = `${new URL("/", publicUrl).href}#/${kind}/${t}`;
+    try { await mailer!.send(kind === "verify" ? verifyMail(email, url) : resetMail(email, url)); } catch (e) { dropEmailToken(db, t); throw e; }
+    return "sent";
+  };
+  const verified = (id: number) => !requireVerified || db.prepare("SELECT verified_at FROM accounts WHERE id = ?").get(id)!.verified_at !== null;
+  const needVerified = (res: Response) => { if (!verified(res.locals.account)) throw new OrderError(403, "أكّد إيميلك أولاً من الرابط اللي دزيناه إلك."); };
+
+  api.get("/public", (_req, res) => { res.json({ demo, limit, mail: mailer !== null, managers: MANAGERS_PUBLIC }); });
 
   api.post("/signup", throttle, async (req, res) => {
     const { email, password } = Credentials.parse(req.body);
     const hash = await hashPassword(password);
     const r = db.prepare("INSERT INTO accounts (email, password, created_at) VALUES (?, ?, ?) ON CONFLICT (email) DO NOTHING").run(email, hash, Date.now());
     if (r.changes === 0) throw new OrderError(409, "هذا الإيميل مسجل. ادخل بحسابك.");
+    if (mailer && requireVerified) sendLink(Number(r.lastInsertRowid), email, "verify").catch((e) => console.error(e));
     signIn(res, Number(r.lastInsertRowid)).json({ ok: true });
+  });
+  api.post("/verify", throttle, (req, res) => {
+    const { token: t } = Reset.pick({ token: true }).parse(req.body);
+    if (!verifyEmail(db, t)) throw new OrderError(400, "الرابط انتهى أو غير صحيح. ادخل لحسابك واطلب رابط جديد.");
+    res.json({ ok: true });
+  });
+  api.post("/forgot", throttle, (req, res) => {
+    const { email } = Forgot.parse(req.body);
+    if (!mailer) throw new OrderError(503, "استرجاع كلمة السر غير مفعّل بعد.");
+    // نفس الجواب وبنفس السرعة سواء الحساب موجود أو لا، حتى لا ينكشف منو مسجل
+    res.json({ ok: true });
+    const row = db.prepare("SELECT id FROM accounts WHERE email = ?").get(email);
+    if (row) sendLink(Number(row.id), email, "reset").catch((e) => console.error(e));
+  });
+  api.post("/reset", throttle, async (req, res) => {
+    const { token: t, password } = Reset.parse(req.body);
+    const id = await resetPassword(db, t, password);
+    if (id === null) throw new OrderError(400, "الرابط انتهى أو مستخدم. اطلب رابط جديد.");
+    signIn(res, id).json({ ok: true });
   });
   api.post("/login", throttle, async (req, res) => {
     const { email, password } = Credentials.parse(req.body);
@@ -110,7 +148,15 @@ export function createApp(db: DB, { orders, demo, limit, proLimit = 100, billing
 
   api.get("/me", (_req, res) => {
     const a = db.prepare("SELECT email FROM accounts WHERE id = ?").get(me(res))!;
-    res.json({ email: a.email, plan: subscription(db, me(res)).pro ? "pro" : "free", profile: getProfile(db, me(res)), used: monthUsage(db, me(res)), limit: orders.limitFor(me(res)) });
+    res.json({ email: a.email, verified: verified(me(res)), plan: subscription(db, me(res)).pro ? "pro" : "free", profile: getProfile(db, me(res)), used: monthUsage(db, me(res)), limit: orders.limitFor(me(res)) });
+  });
+  api.post("/verify/resend", throttle, async (_req, res) => {
+    if (!mailer || verified(me(res))) { res.json({ ok: true }); return; }
+    const email = String(db.prepare("SELECT email FROM accounts WHERE id = ?").get(me(res))!.email);
+    let r;
+    try { r = await sendLink(me(res), email, "verify"); } catch (e) { console.error(e); throw new OrderError(502, "ما كدرنا ندز الرسالة. جرّب بعد شوية."); }
+    if (r === "wait") throw new OrderError(429, "دزينا رسالة قبل شوية. شوف الرسائل غير المرغوبة، أو جرّب بعد دقيقة.");
+    res.json({ ok: true });
   });
   api.put("/profile", (req, res) => {
     db.prepare("UPDATE accounts SET profile = ? WHERE id = ?").run(JSON.stringify(ProfileInput.parse(req.body)), me(res));
@@ -123,6 +169,7 @@ export function createApp(db: DB, { orders, demo, limit, proLimit = 100, billing
   const checkouts = new Map<number, number>();
   api.post("/payments", async (_req, res) => {
     if (!billing) throw new OrderError(503, "الدفع الإلكتروني غير مفعّل بعد.");
+    needVerified(res);
     if (Date.now() - (checkouts.get(me(res)) ?? 0) < 3000) throw new OrderError(429, "انتظر ثواني وجرّب.");
     checkouts.set(me(res), Date.now());
     res.status(201).json({ id: await billing.checkout(me(res)) });
@@ -156,6 +203,7 @@ export function createApp(db: DB, { orders, demo, limit, proLimit = 100, billing
 
   api.get("/orders", (_req, res) => { res.json(orders.list(me(res))); });
   api.post("/orders", (req, res) => {
+    needVerified(res);
     const { text, parent } = OrderInput.parse(req.body);
     if (!getProfile(db, me(res)).name) throw new OrderError(400, "كمّل ملف محلك أولاً حتى يفهمك الفريق.");
     let parentId: number | null = null;

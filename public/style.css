@@ -94,6 +94,8 @@ dt{color:var(--ink-2)}
 .steps label{font-weight:600;font-size:1.125rem;cursor:pointer}
 .steps .is-done label{text-decoration:line-through;color:var(--ink-2)}
 .warn{background:var(--pink);padding:1rem 1.2rem}
+.verify{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center;justify-content:space-between}
+.narrow{max-width:32rem;margin-inline:auto}
 .warn ul{list-style:disc;padding-inline-start:1.2rem}
 
 .scroll{overflow-x:auto;background:#fff}

@@ -59,21 +59,47 @@ function shell(active, ...content) {
     h("header", { cls: "wrap top" }, h("a", { cls: "brand", href: "#/orders" }, "بون"),
       h("nav", { "aria-label": "الأقسام" }, NAV.map(([k, t]) => h("a", { href: "#/" + k, "aria-current": k === active && "page" }, t))),
       h("button", { cls: "link", onclick: async () => { await api("/logout", "POST"); me = null; location.hash = ""; render(); } }, "خروج")),
-    h("main", { cls: "wrap stack", style: null }, content));
+    me.verified === false ? h("div", { cls: "wrap" }, h("div", { cls: "warn verify", role: "status" }, h("span", null, "أكّد إيميلك حتى تكدر ترسل طلبات. دزينا الرابط إلى ", h("bdi", null, me.email), "."),
+      h("button", { cls: "link", onclick: async (e) => { e.target.disabled = true; try { await api("/verify/resend", "POST"); toast("دزينا رابط جديد. شوف بريدك."); } catch (x) { toast(x.message); } e.target.disabled = false; } }, "دز الرابط مرة ثانية"))) : "",
+    h("main", { cls: "wrap stack" }, content));
+}
+
+/* صفحات روابط الإيميل: تشتغل بدون دخول */
+function plain(...content) {
+  app.replaceChildren(h("header", { cls: "wrap top" }, h("a", { cls: "brand", href: "#/" }, "بون")), h("main", { cls: "wrap" }, h("div", { cls: "sheet stack narrow" }, content)));
+}
+async function verifyPage(token, v) {
+  plain(h("p", { role: "status" }, "نأكد إيميلك…"));
+  try {
+    await api("/verify", "POST", { token }); if (me) me.verified = true; if (v !== view) return;
+    plain(h("h1", null, "تأكد إيميلك"), h("p", null, "حسابك جاهز، والفريق ينتظر أول طلب."), h("div", null, h("a", { cls: "btn", href: "#/orders" }, me ? "روح للطلبات" : "ادخل لحسابك")));
+  } catch (x) { if (v === view) plain(h("h1", null, "ما تأكد الإيميل"), h("p", null, x.message), h("div", null, h("a", { cls: "btn", href: "#/orders" }, me ? "ارجع لحسابك" : "ادخل لحسابك"))); }
+}
+function resetPage(token) {
+  plain(h("h1", null, "كلمة سر جديدة"), h("p", null, "بعد الحفظ نطلعك من كل الأجهزة الثانية."),
+    form(async (d) => { await api("/reset", "POST", { token, password: d.password }); toast("تغيّرت كلمة السر"); history.replaceState(null, "", "#/orders"); await boot(); },
+      field("كلمة السر الجديدة", h("input", { name: "password", type: "password", required: true, minlength: 8, autocomplete: "new-password", dir: "ltr" }), "8 أحرف أو أكثر"),
+      h("button", { cls: "btn", type: "submit" }, "احفظ كلمة السر")),
+    h("a", { href: "#/orders" }, me ? "ارجع لحسابك" : "ارجع للدخول واطلب رابط جديد"));
 }
 
 function landing() {
-  let mode = "signup";
+  let mode = location.hash === "#/orders" ? "login" : "signup";
   const box = h("div", { cls: "sheet stack" });
   const draw = () => {
     const up = mode === "signup";
+    const back = h("button", { cls: "link", onclick: () => { mode = "login"; draw(); } }, "ارجع للدخول");
+    if (mode === "forgot") return box.replaceChildren(h("h2", null, "نسيت كلمة السر؟"), h("p", null, "اكتب إيميلك وندزلك رابط تغيّرها منه."),
+      form(async (d) => { await api("/forgot", "POST", d); box.replaceChildren(h("h2", null, "شوف بريدك"), h("p", { role: "status" }, "إذا هذا الإيميل مسجل عندنا، راح يوصله رابط صالح ساعة وحدة. إذا ما لكيته، شوف الرسائل غير المرغوبة."), back); },
+        field("الإيميل", h("input", { name: "email", type: "email", required: true, autocomplete: "email", dir: "ltr" })), h("button", { cls: "btn", type: "submit" }, "دز الرابط")), back);
     box.replaceChildren(h("h2", null, up ? "افتح حساب لمحلك" : "ادخل لحسابك"),
       form(async (d) => { await api("/" + mode, "POST", d); await boot(); },
         field("الإيميل", h("input", { name: "email", type: "email", required: true, autocomplete: "email", dir: "ltr" })),
         field("كلمة السر", h("input", { name: "password", type: "password", required: true, minlength: 8, autocomplete: up ? "new-password" : "current-password", dir: "ltr" }), up && "8 أحرف أو أكثر"),
         h("button", { cls: "btn", type: "submit" }, up ? "افتح الحساب" : "ادخل")),
       h("button", { cls: "link", onclick: () => { mode = up ? "login" : "signup"; draw(); } }, up ? "عندي حساب، أريد أدخل" : "ما عندي حساب، أريد أفتح واحد"),
-      up && h("p", { cls: "small muted" }, `${pub.limit} طلبات مجانية كل شهر.`));
+      !up && pub.mail ? h("button", { cls: "link", onclick: () => { mode = "forgot"; draw(); } }, "نسيت كلمة السر؟") : "",
+      up ? h("p", { cls: "small muted" }, `${pub.limit} طلبات مجانية كل شهر.`) : "");
   };
   draw();
   const sample = [["1", "مدير السوق", "شنو ناقص بالمنطقة؟", "done", "خلص"], ["2", "مدير المالية", "الفكرة تربّح؟", "working", "يشتغل عليها"], ["3", "مدير التسويق", "إعلان جاهز للنشر", "waiting", "ينتظر دوره"]];
@@ -267,8 +293,10 @@ function teamPage() {
 
 async function render() {
   clearTimeout(timer); const v = ++view;
-  if (!me) return landing();
   const [, page, id] = location.hash.split("/");
+  if (page === "verify" && id) return verifyPage(id, v);
+  if (page === "reset" && id) return resetPage(id);
+  if (!me) return landing();
   if (!me.profile.name) return profilePage();
   try {
     if (page === "orders" && id) await orderPage(Number(id), v);

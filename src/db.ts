@@ -39,6 +39,10 @@ export function openDb(path: string): DB {
       title TEXT NOT NULL, how TEXT NOT NULL, who TEXT NOT NULL, bucket TEXT NOT NULL,
       cost TEXT NOT NULL, measure TEXT NOT NULL, manager TEXT NOT NULL, done_at INTEGER
     );
+    CREATE TABLE IF NOT EXISTS email_tokens (
+      token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS payments (
       id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
       ref TEXT NOT NULL UNIQUE, provider TEXT NOT NULL, provider_id TEXT NOT NULL, amount INTEGER NOT NULL,
@@ -48,9 +52,11 @@ export function openDb(path: string): DB {
     CREATE INDEX IF NOT EXISTS idx_menu_account ON menu_items(account_id);
     CREATE INDEX IF NOT EXISTS idx_actions_account ON actions(account_id);
   `);
-  // قواعد أُنشئت قبل إضافة الاشتراكات
-  if (!db.prepare("PRAGMA table_info(accounts)").all().some((c) => c.name === "plan_until"))
-    db.exec("ALTER TABLE accounts ADD COLUMN plan_until INTEGER");
+  // ترقية قواعد أُنشئت بنسخ أقدم
+  const columns = db.prepare("PRAGMA table_info(accounts)").all().map((c) => c.name);
+  if (!columns.includes("plan_until")) db.exec("ALTER TABLE accounts ADD COLUMN plan_until INTEGER");
+  // الحسابات الموجودة قبل ميزة التأكيد تُعتبر مؤكدة حتى لا تتوقف
+  if (!columns.includes("verified_at")) transaction(db, () => db.exec("ALTER TABLE accounts ADD COLUMN verified_at INTEGER; UPDATE accounts SET verified_at = created_at;"));
   return db;
 }
 
