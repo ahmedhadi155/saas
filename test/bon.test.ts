@@ -140,7 +140,7 @@ async function fakeClaude(replies: { content: any[]; stop: string }[]) {
   }).listen(0);
   await new Promise((r) => server.once("listening", r));
   const client = new Anthropic({ apiKey: "test", baseURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, maxRetries: 0 });
-  return { brain: new ClaudeBrain(client, "test-model"), seen, close: () => server.close() };
+  return { brain: new ClaudeBrain(client, "strong", "cheap"), seen, close: () => server.close() };
 }
 
 test("Claude: خطة منظمة، وبحث متوقف يكمل، ومصادر", async () => {
@@ -149,6 +149,7 @@ test("Claude: خطة منظمة، وبحث متوقف يكمل، ومصادر", 
     { content: [{ type: "text", text: JSON.stringify(plan) }], stop: "end_turn" },
     { content: [{ type: "server_tool_use", id: "srvtoolu_1", name: "web_search", input: { query: "x" } }], stop: "pause_turn" },
     { content: [{ type: "text", text: "النتيجة", citations: [{ type: "web_search_result_location", url: "https://example.com/a", title: "أ", cited_text: "", encrypted_index: "" }] }], stop: "end_turn" },
+    { content: [{ type: "text", text: "تقرير" }], stop: "end_turn" },
     { content: [{ type: "text", text: "تقرير" }], stop: "end_turn" },
     { content: [{ type: "text", text: "" }], stop: "refusal" },
   ]);
@@ -163,6 +164,8 @@ test("Claude: خطة منظمة، وبحث متوقف يكمل، ومصادر", 
   assert.equal(f.seen[2].messages.at(-1).role, "assistant");
   await f.brain.work({ manager: "finance", title: "ت", instruction: "ن" }, "طلب", "ملف", []);
   assert.equal(f.seen[3].tools, undefined);
+  await f.brain.work({ manager: "marketing", title: "ت", instruction: "ن" }, "طلب", "ملف", []);
+  assert.deepEqual(f.seen.map((x) => x.model), ["strong", "strong", "strong", "strong", "cheap"]);
   await assert.rejects(f.brain.work({ manager: "finance", title: "ت", instruction: "ن" }, "طلب", "ملف", []), UserFacingError);
   f.close();
 });

@@ -90,15 +90,15 @@ const reportsText = (rs: Colleague[]) =>
 
 export class ClaudeBrain implements Brain {
   private client: Anthropic;
-  private model: string;
-  constructor(client = new Anthropic(), model = process.env.MODEL || "claude-opus-5-6") {
+  private models: Record<"main" | "light", string>;
+  constructor(client = new Anthropic(), main = process.env.MODEL || "claude-opus-5-6", light = process.env.LIGHT_MODEL || "claude-sonnet-5-6") {
     this.client = client;
-    this.model = model;
+    this.models = { main, light };
   }
 
-  private base(system: string) {
+  private base(system: string, tier: "main" | "light" = "main") {
     return {
-      model: this.model,
+      model: this.models[tier],
       max_tokens: 32000,
       system,
       // إذا رفض مصنّف الأمان الطلب بالخطأ، يكمله نموذج بديل ضمن نفس النداء
@@ -120,6 +120,7 @@ export class ClaudeBrain implements Brain {
       output_config: { ...base.output_config, format: betaZodOutputFormat(schema) },
       messages: [{ role: "user", content: user }],
     }).finalMessage();
+    logUsage("المدير العام", msg);
     this.check(msg.stop_reason);
     if (!msg.parsed_output) throw new UserFacingError("وصل جواب غير مرتب. اضغط «كمّل الطلب».");
     return { value: msg.parsed_output as z.infer<S>, usage: usageOf(msg.usage) };
@@ -145,11 +146,12 @@ export class ClaudeBrain implements Brain {
     let container: string | undefined;
     for (let turn = 0; turn < 6; turn++) {
       const msg = await this.client.beta.messages.stream({
-        ...this.base(managerPrompt(t.manager)),
+        ...this.base(managerPrompt(t.manager), MANAGERS[t.manager].tier),
         ...(MANAGERS[t.manager].web ? { tools: [{ type: "web_search_20260318" as const, name: "web_search" as const, max_uses: 6 }] } : {}),
         ...(container ? { container } : {}),
         messages,
       }).finalMessage();
+      logUsage(MANAGERS[t.manager].name, msg);
       const u = usageOf(msg.usage);
       usage.input += u.input;
       usage.output += u.output;
@@ -173,6 +175,12 @@ export class ClaudeBrain implements Brain {
     }
     throw new UserFacingError("البحث طوّل أكثر من اللازم. اضغط «كمّل الطلب».");
   }
+}
+
+/** سطر لكل نداء حتى تُعرف كلفة كل مدير ونموذجه. لا يحتوي على نص الطلب. */
+function logUsage(who: string, msg: Anthropic.Beta.BetaMessage): void {
+  const u = usageOf(msg.usage);
+  console.log(`[استهلاك] ${who} | ${msg.model} | دخول ${u.input} | خروج ${u.output} | بحث ${msg.usage.server_tool_use?.web_search_requests ?? 0}`);
 }
 
 function usageOf(u: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }): Usage {
