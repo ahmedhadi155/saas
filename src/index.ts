@@ -29,6 +29,12 @@ const needUrl = () => { if (!publicUrl) throw new Error("ناقص PUBLIC_URL ف�
 // على الإنترنت، بدون مفتاح لا يعمل شيء، وبدون إيميل يقدر أي أحد يستهلك رصيد Claude بحسابات وهمية
 if (env.NODE_ENV === "production" && !demo) { need("ANTHROPIC_API_KEY"); need("SMTP_HOST"); need("CONTACT_EMAIL"); }
 
+// في التجربة على الإنترنت: نطبع أسماء الناقص فقط، بلا أي قيمة، حتى نعرف إن كان التحويل للحقيقي آمناً
+if (env.NODE_ENV === "production" && demo) {
+  const missing = ["ANTHROPIC_API_KEY", "SMTP_HOST", "SMTP_USER", "SMTP_PASS", "MAIL_FROM", "CONTACT_EMAIL", "OWNER_NAME"].filter((k) => !env[k]?.trim());
+  console.log(missing.length ? `[إعدادات] ناقص للتشغيل الحقيقي: ${missing.join(", ")}` : "[إعدادات] كاملة، جاهز للتشغيل الحقيقي");
+}
+
 function setupMail(): Mailer | null {
   if (demo) return new ConsoleMailer();
   if (!env.SMTP_HOST) return null;
