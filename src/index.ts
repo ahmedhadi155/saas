@@ -73,6 +73,11 @@ const server = createApp(db, { orders, demo, limit, proLimit, billing, contact: 
     console.log(`بون يعمل على http://localhost:${port}${demo ? " (وضع تجريبي: أجوبة ثابتة)" : ""}. الدفع: ${demo ? "تجريبي" : (billing?.provider ?? "غير مفعّل")}. الإيميل: ${demo ? "ينطبع هنا" : mailer ? "مفعّل" : "غير مفعّل، فلا تأكيد ولا استرجاع كلمة سر"}`);
   });
 
+if (mailer instanceof SmtpMailer) mailer.check().then(
+  () => console.log("[إيميل] الخادم قبل تسجيل الدخول، والإرسال جاهز"),
+  (e: { code?: string; responseCode?: number }) => console.error(`[إيميل] فشل الفحص: ${e.code === "EAUTH" ? "كلمة السر SMTP_PASS أو SMTP_USER مرفوضة" : "تعذر الاتصال"} (${e.code ?? "?"} ${e.responseCode ?? ""})`),
+);
+
 // عند كل نشر جديد: ننهي الطلبات المفتوحة بهدوء. شغل المدراء المقطوع يكمله الزبون بزر «كمّل الطلب».
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => {
   server.close(() => { db.close(); process.exit(0); });

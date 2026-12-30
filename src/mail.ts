@@ -13,7 +13,17 @@ export class SmtpMailer implements Mailer {
       connectionTimeout: 10e3, greetingTimeout: 10e3, socketTimeout: 20e3,
     });
   }
-  async send(m: Mail): Promise<void> { await this.transport.sendMail({ from: this.from, ...m }); }
+  async send(m: Mail): Promise<void> { await this.retry(() => this.transport.sendMail({ from: this.from, ...m })); }
+  /** يتصل ويسجل الدخول بلا إرسال، لنعرف عند التشغيل إن كانت كلمة السر مقبولة. */
+  async check(): Promise<void> { await this.retry(() => this.transport.verify()); }
+  /** الاتصال قد ينقطع مؤقتاً. نعيد مرتين، وفقط إذا فشل قبل بدء الإرسال، فلا تصل رسالة مكررة. */
+  private async retry(run: () => Promise<unknown>): Promise<void> {
+    for (let left = 2; ; left--) {
+      try { await run(); return; } catch (e) {
+        if (!left || (e as { command?: string }).command !== "CONN") throw e;
+      }
+    }
+  }
 }
 
 /** للوضع التجريبي فقط: يطبع الرسالة بدل إرسالها. */

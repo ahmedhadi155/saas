@@ -97,3 +97,31 @@ test("إرسال SMTP فعلي لخادم محلي", async () => {
   await assert.rejects(new SmtpMailer(o).send(verifyMail("a@example.com", "https://x")));
   server.close();
 });
+
+test("انقطاع الاتصال بخادم الإيميل: يعيد المحاولة، ورفض كلمة السر لا يُعاد", async () => {
+  let conns = 0, rejectLogin = false, mails = 0;
+  const server = createServer((c) => {
+    c.on("error", () => {});
+    if (++conns === 1 && !rejectLogin) { c.destroy(); return; }
+    c.write("220 x\r\n");
+    let data = false;
+    c.on("data", (b) => {
+      const t = b.toString();
+      if (data) { if (t.endsWith("\r\n.\r\n")) { data = false; mails++; c.write("250 ok\r\n"); } return; }
+      if (/^EHLO/i.test(t)) c.write("250-x\r\n250 AUTH PLAIN\r\n");
+      else if (/^AUTH/i.test(t)) c.write(rejectLogin ? "535 bad\r\n" : "235 ok\r\n");
+      else if (/^DATA/i.test(t)) { data = true; c.write("354 go\r\n"); }
+      else c.write("250 ok\r\n");
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const m = new SmtpMailer({ host: "127.0.0.1", port: (server.address() as AddressInfo).port, user: "u", pass: "p", from: "a@b.co", requireTLS: false });
+  try {
+    await m.send(verifyMail("a@example.com", "https://x"));
+    assert.deepEqual([conns, mails], [2, 1]);
+    await m.check();
+    rejectLogin = true; conns = 0;
+    await assert.rejects(m.check(), { code: "EAUTH" });
+    assert.equal(conns, 1);
+  } finally { server.close(); }
+});
