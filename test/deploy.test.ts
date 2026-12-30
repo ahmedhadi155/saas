@@ -47,7 +47,7 @@ function boot(env: Record<string, string>) {
 
 test("نشر تجريبي: يعمل بلا مفاتيح، وقاعدته منفصلة، ويغلق بهدوء", async (t) => {
   const d = tmp(t), base = "http://127.0.0.1:3197";
-  const s = boot({ DEMO: "1", DATA_DIR: d, PORT: "3197", RENDER_EXTERNAL_URL: "https://bon.example", SECURE_COOKIES: "1", TRUST_PROXY: "1" });
+  const s = boot({ DEMO: "١ ", DATA_DIR: d, PORT: "3197", RENDER_EXTERNAL_URL: "https://bon.example", SECURE_COOKIES: "1", TRUST_PROXY: "١" });
   t.after(() => { s.p.kill("SIGKILL"); });
   assert.equal(await (await s.ready(`${base}/healthz`)).text(), "ok");
   const post = (path: string, body: object) => fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Forwarded-For": "1.1.1.1, 2.2.2.2, 3.3.3.3" }, body: JSON.stringify(body) });

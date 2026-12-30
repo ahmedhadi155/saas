@@ -9,6 +9,10 @@ import { ConsoleMailer, SmtpMailer, type Mailer } from "./mail.ts";
 import { Orders } from "./orders.ts";
 
 const env = process.env;
+// كيبورد الموبايل قد يكتب الأرقام بالعربية (١) أو يضيف مسافة، فنوحّدها قبل القراءة
+for (const k of ["DEMO", "TRUST_PROXY", "SECURE_COOKIES", "SMTP_PORT", "FREE_ORDERS_PER_MONTH", "PRO_ORDERS_PER_MONTH", "PRO_PRICE_IQD"])
+  if (env[k] !== undefined) env[k] = env[k]!.trim().replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
+if (!["", "0", "1"].includes(env.DEMO ?? "")) throw new Error("DEMO يقبل 1 للتجربة أو 0 للتشغيل الحقيقي.");
 const demo = env.DEMO === "1";
 const limit = Number(env.FREE_ORDERS_PER_MONTH || 10);
 const proLimit = Number(env.PRO_ORDERS_PER_MONTH || 100);
@@ -19,7 +23,7 @@ const publicUrl = env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || (demo ? `http://l
 const trustProxy = Number(env.TRUST_PROXY || 0);
 if (!Number.isInteger(trustProxy) || trustProxy < 0) throw new Error("TRUST_PROXY عدد البروكسيات: 0 أو 1 أو أكثر.");
 
-const need = (k: string) => { if (!env[k]) throw new Error(`ناقص ${k} في ملف .env`); return env[k]!; };
+const need = (k: string) => { if (!env[k]) throw new Error(`ناقص ${k} في الإعدادات. للتجربة بلا مفاتيح اجعل DEMO=1`); return env[k]!; };
 const needUrl = () => { if (!publicUrl) throw new Error("ناقص PUBLIC_URL في ملف .env"); return publicUrl; };
 
 // على الإنترنت، بدون مفتاح لا يعمل شيء، وبدون إيميل يقدر أي أحد يستهلك رصيد Claude بحسابات وهمية
