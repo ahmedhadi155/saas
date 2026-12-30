@@ -53,6 +53,9 @@ function prose(text) {
 }
 
 const NAV = [["orders", "الطلبات"], ["steps", "الخطوات"], ["menu", "المنيو"], ["team", "المدراء"], ["profile", "ملف المحل"], ["plan", "الاشتراك"]];
+const legalLinks = () => h("footer", { cls: "wrap foot" }, h("a", { href: "/privacy" }, "سياسة الخصوصية"), h("a", { href: "/terms" }, "شروط الاستخدام"));
+const newTab = (href, t) => h("a", { href, target: "_blank", rel: "noopener" }, t);
+
 function shell(active, ...content) {
   app.replaceChildren(
     pub.demo ? h("div", { cls: "demo" }, "وضع تجريبي: الأجوبة أمثلة ثابتة وليست تحليلاً لمحلك") : "",
@@ -61,12 +64,12 @@ function shell(active, ...content) {
       h("button", { cls: "link", onclick: async () => { await api("/logout", "POST"); me = null; location.hash = ""; render(); } }, "خروج")),
     me.verified === false ? h("div", { cls: "wrap" }, h("div", { cls: "warn verify", role: "status" }, h("span", null, "أكّد إيميلك حتى تكدر ترسل طلبات. دزينا الرابط إلى ", h("bdi", null, me.email), "."),
       h("button", { cls: "link", onclick: async (e) => { e.target.disabled = true; try { await api("/verify/resend", "POST"); toast("دزينا رابط جديد. شوف بريدك."); } catch (x) { toast(x.message); } e.target.disabled = false; } }, "دز الرابط مرة ثانية"))) : "",
-    h("main", { cls: "wrap stack" }, content));
+    h("main", { cls: "wrap stack" }, content), legalLinks());
 }
 
 /* صفحات روابط الإيميل: تشتغل بدون دخول */
 function plain(...content) {
-  app.replaceChildren(h("header", { cls: "wrap top" }, h("a", { cls: "brand", href: "#/" }, "بون")), h("main", { cls: "wrap" }, h("div", { cls: "sheet stack narrow" }, content)));
+  app.replaceChildren(h("header", { cls: "wrap top" }, h("a", { cls: "brand", href: "#/" }, "بون")), h("main", { cls: "wrap" }, h("div", { cls: "sheet stack narrow" }, content)), legalLinks());
 }
 async function verifyPage(token, v) {
   plain(h("p", { role: "status" }, "نأكد إيميلك…"));
@@ -96,6 +99,7 @@ function landing() {
       form(async (d) => { await api("/" + mode, "POST", d); await boot(); },
         field("الإيميل", h("input", { name: "email", type: "email", required: true, autocomplete: "email", dir: "ltr" })),
         field("كلمة السر", h("input", { name: "password", type: "password", required: true, minlength: 8, autocomplete: up ? "new-password" : "current-password", dir: "ltr" }), up && "8 أحرف أو أكثر"),
+        up ? h("p", { cls: "small" }, "بفتح الحساب توافق على ", newTab("/terms", "شروط الاستخدام"), " و", newTab("/privacy", "سياسة الخصوصية"), ".") : "",
         h("button", { cls: "btn", type: "submit" }, up ? "افتح الحساب" : "ادخل")),
       h("button", { cls: "link", onclick: () => { mode = up ? "login" : "signup"; draw(); } }, up ? "عندي حساب، أريد أدخل" : "ما عندي حساب، أريد أفتح واحد"),
       !up && pub.mail ? h("button", { cls: "link", onclick: () => { mode = "forgot"; draw(); } }, "نسيت كلمة السر؟") : "",
@@ -108,9 +112,9 @@ function landing() {
     h("header", { cls: "wrap top" }, h("span", { cls: "brand" }, "بون")),
     h("main", { cls: "wrap hero" },
       h("div", { cls: "stack" }, h("h1", null, "علّق مشكلة محلك هنا، والفريق يحلها"),
-        h("p", { cls: "lede" }, "ستة مدراء للكافيهات والمطاعم يكتشفون ثغرات السوق حولك، ويرجعولك خطوات مرتبة: شنو تسوي، منو يسويها، وشلون تعرف إنها نجحت."),
+        h("p", { cls: "lede" }, "ستة مدراء بالذكاء الاصطناعي للكافيهات والمطاعم يكتشفون ثغرات السوق حولك، ويرجعولك خطوات مرتبة: شنو تسوي، منو يسويها، وشلون تعرف إنها نجحت."),
         h("div", { cls: "rail" }, h("ol", null, sample.map(([n, w, t, s, l]) => h("li", { cls: "bon " + s }, h("div", { cls: "print no" }, n), h("div", { cls: "print who" }, w), h("p", null, t), h("hr"), h("p", { cls: "state" }, l)))))),
-      box));
+      box), legalLinks());
 }
 
 const input = (name, p) => h("input", { name, value: me.profile[name] ?? "", maxlength: 300, ...p });
@@ -280,13 +284,13 @@ async function planPage(v, payId) {
         h("p", { cls: "muted", role: "status" }, "ننتظر تأكيد الدفع. الصفحة تتحدث وحدها."))
       : p.price === null ? h("p", { cls: "muted" }, "الدفع الإلكتروني غير مفعّل بعد.")
       : !(p.pro && !p.until) && h("section", { cls: "sheet stack" }, h("h2", null, `${num(p.price)} دينار لكل ${p.days} يوم`),
-        h("p", null, `${p.proLimit} طلب بالشهر بدل ${p.limit}. ${{ qi: "الدفع ببطاقتك على صفحة كي كارد الآمنة، وبيانات البطاقة ما توصلنا.", fib: "الدفع من تطبيق مصرف العراق الأول FIB." }[p.provider] ?? ""} ما يتجدد وحده: أنت تقرر كل مرة.`), h("div", null, buy)),
+        h("p", null, `${p.proLimit} طلب بالشهر بدل ${p.limit}. ${{ qi: "الدفع ببطاقتك على صفحة كي كارد الآمنة، وبيانات البطاقة ما توصلنا.", fib: "الدفع من تطبيق مصرف العراق الأول FIB." }[p.provider] ?? ""} ما يتجدد وحده: أنت تقرر كل مرة.`), h("p", { cls: "small" }, newTab("/terms", "الشروط وإرجاع المبلغ")), h("div", null, buy)),
     p.payments.length > 0 && h("section", { cls: "stack" }, h("h2", null, "دفعاتك"), h("ul", { cls: "rows" }, p.payments.map((x) => h("li", null, h("span", { cls: "print no" }, String(x.id)), h("span", null, `${num(x.amount)} دينار، ${day(x.createdAt)}`), h("span", { cls: "small muted" }, PAY[x.status]))))));
   if (waiting) timer = setTimeout(() => planPage(v, payId).catch((x) => { if (v === view) { toast(x.message); timer = setTimeout(() => planPage(v, payId).catch(() => {}), 8000); } }), 4000);
 }
 
 function teamPage() {
-  shell("team", h("h1", null, "منو مسؤول عن شنو"), h("p", { cls: "prose" }, "ما تحتاج تختار مدير. اكتب طلبك، والمدير العام يوزعه ويرتبه. وإذا تريد واحد معيّن، اذكره بالطلب."),
+  shell("team", h("h1", null, "منو مسؤول عن شنو"), h("p", { cls: "prose" }, "المدراء برامج ذكاء اصطناعي، مو موظفين. ما تحتاج تختار واحد منهم. اكتب طلبك، والمدير العام يوزعه ويرتبه. وإذا تريد واحد معيّن، اذكره بالطلب."),
     h("ul", { cls: "team" }, h("li", null, h("h2", null, "المدير العام"), h("p", null, "يستلم كل طلب، يفهم المشكلة، يقسمها على المدراء بالترتيب الصحيح، ويرجعلك بجواب واحد.")),
       pub.managers.map((m) => h("li", null, h("h2", null, m.name), h("div", null, h("p", null, m.duty), h("button", { cls: "link", onclick: () => { draft = m.example; location.hash = "#/orders"; } }, `اطلب منه: ${m.example}`))))));
 }

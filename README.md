@@ -41,6 +41,8 @@ npm start              # http://localhost:3000
 | `src/orders.ts` | ترتيب المهام وتنفيذها وإكمالها |
 | `src/menu.ts` | حساب الربح ونقطة التعادل بالكود، لا بالنموذج |
 | `src/mail.ts` | نصوص الرسائل وإرسالها |
+| `src/legal.ts` | سياسة الخصوصية والشروط |
+| `src/delete-account.ts` | حذف حساب بطلب صاحبه |
 | `src/backup.ts` | النسخ اليومية والاسترجاع |
 | `src/billing.ts` | الاشتراك وبوابة الدفع |
 | `src/app.ts`, `src/auth.ts`, `src/db.ts` | الواجهة البرمجية والحسابات وقاعدة SQLite |
@@ -89,7 +91,7 @@ npm start              # http://localhost:3000
 
 **3. شغّله حقيقياً**
 
-من صفحة Environment أضف `ANTHROPIC_API_KEY` و`PUBLIC_URL` و`SMTP_HOST` و`SMTP_PORT` و`SMTP_USER` و`SMTP_PASS` و`MAIL_FROM`، وغيّر `DEMO` إلى `0`. الخادم يرفض التشغيل إذا نقص المفتاح أو الإيميل ويكتب السبب في Logs. بعد أن يعمل، أضف إعدادات الدفع.
+من صفحة Environment أضف `ANTHROPIC_API_KEY` و`PUBLIC_URL` و`SMTP_HOST` و`SMTP_PORT` و`SMTP_USER` و`SMTP_PASS` و`MAIL_FROM` و`CONTACT_EMAIL` و`OWNER_NAME`، وغيّر `DEMO` إلى `0`. الخادم يرفض التشغيل إذا نقص المفتاح أو الإيميل ويكتب السبب في Logs. بعد أن يعمل، أضف إعدادات الدفع.
 
 استعمل منفذ SMTP رقم 587 أو 465، لأن 25 مغلق.
 
@@ -101,11 +103,21 @@ npm start              # http://localhost:3000
 
 للاسترجاع افتح Shell في Render ونفّذ `cp /data/backups/bon-YYYY-MM-DD.db /data/restore.db` ثم أعد تشغيل الخدمة. القاعدة السابقة تبقى باسم `before-restore-...`. استعمل هذه الطريقة بدل استرجاع Snapshot القرص، لأنه قد يعطي قاعدة تالفة.
 
+## الخصوصية والشروط
+
+الصفحتان `/privacy` و`/terms` في `src/legal.ts`، وتأخذان السعر والحدود وبوابة الدفع من الإعدادات. ضع `CONTACT_EMAIL` (مطلوب للتشغيل الحقيقي) و`OWNER_NAME`. إذا غيّرت الاستضافة أو المزودين أو البيانات المحفوظة، حدّث النص و`UPDATED`.
+
+ما تعد به الوثيقتان ويحتاج عملك:
+
+- **حذف حساب خلال 7 أيام:** بعد التأكد أن الرسالة من إيميل الحساب، نفّذ `npm run delete-account -- user@example.com` في Shell. احذف أي نسخة احتياطية نزّلتها أو ملف `before-restore-...` عمره أكثر من 30 يوماً. إذا استرجعت نسخة قديمة، أعد حذف الحسابات المحذوفة بعدها.
+- **إرجاع المبلغ:** أرجعه من بوابة الدفع، ثم أنهِ الاشتراك لأنه لا ينتهي وحده: `UPDATE accounts SET plan = 'free', plan_until = NULL WHERE email = '...'`.
+- **إخبار الزبائن بالإيميل** قبل التغييرات المهمة، وعند أي خرق للبيانات.
+
 ## قبل الإطلاق
 
 - خارج Render: ضع `NODE_ENV=production` و`SECURE_COOKIES=1` و`DATA_DIR` و`TRUST_PROXY` بعدد البروكسيات.
 - جرّب التسجيل واسترجاع كلمة السر من بريد حقيقي.
 - يعمل على خادم واحد. التوسع لأكثر من خادم يحتاج قاعدة مشتركة وطابور مهام.
-- نموذج Claude Opus 5.6 يتطلب الاحتفاظ بالبيانات 30 يوماً لدى Anthropic؛ اذكر ذلك في سياسة الخصوصية.
+- اعرض الوثيقتين في `src/legal.ts` على محامٍ عراقي قبل أول دفعة.
 
 الفحص: `npm test` و`npm run typecheck`.

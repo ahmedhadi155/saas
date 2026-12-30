@@ -5,6 +5,7 @@ import { createEmailToken, createSession, dropEmailToken, endSession, hashPasswo
 import { PERIOD_DAYS, subscription, type Billing } from "./billing.ts";
 import { UserFacingError } from "./brain.ts";
 import type { DB } from "./db.ts";
+import { privacyPage, termsPage } from "./legal.ts";
 import { resetMail, verifyMail, type Mailer } from "./mail.ts";
 import { MANAGERS } from "./managers.ts";
 import { analyseMenu, VERDICTS } from "./menu.ts";
@@ -36,12 +37,14 @@ const Forgot = Credentials.pick({ email: true });
 const Reset = Credentials.pick({ password: true }).extend({ token: z.string().max(100) });
 
 interface Options {
+  /** contact: إيميل الدعم الظاهر للزبائن. owner: الاسم القانوني لصاحب الخدمة */
+  contact?: string; owner?: string;
   /** mailer: بدونه يتوقف التأكيد والاسترجاع. requireVerified: يمنع الطلبات والدفع قبل تأكيد الإيميل */
   mailer?: Mailer | null; publicUrl?: string; requireVerified?: boolean;
   orders: Orders; demo: boolean; limit: number; proLimit?: number; billing?: Billing | null; secureCookies?: boolean; /** عدد البروكسيات أمام الخادم */ trustProxy?: number }
 const dir = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
-export function createApp(db: DB, { orders, demo, limit, proLimit = 100, billing = null, mailer = null, publicUrl = "", requireVerified = false, secureCookies = false, trustProxy = 0 }: Options) {
+export function createApp(db: DB, { orders, demo, limit, proLimit = 100, billing = null, contact = "", owner = "", mailer = null, publicUrl = "", requireVerified = false, secureCookies = false, trustProxy = 0 }: Options) {
   const app = express();
   app.disable("x-powered-by");
   if (trustProxy) app.set("trust proxy", trustProxy);
@@ -56,6 +59,10 @@ export function createApp(db: DB, { orders, demo, limit, proLimit = 100, billing
   app.use(express.static(dir("../public")));
   app.use("/fonts/handjet", express.static(dir("../node_modules/@fontsource/handjet/files")));
   app.use("/fonts/plex", express.static(dir("../node_modules/@fontsource/ibm-plex-sans-arabic/files")));
+
+  const legal = { contact, owner, limit, proLimit, price: billing?.price ?? null, provider: billing?.provider ?? null };
+  app.get("/privacy", (_req, res) => { res.type("html").send(privacyPage(legal)); });
+  app.get("/terms", (_req, res) => { res.type("html").send(termsPage(legal)); });
 
   // بوابة الدفع قد تضيف معلومات للرابط، لذلك نرجع الزبون لصفحة نظيفة
   app.get("/payment-done", (_req, res) => { res.redirect("/#/plan"); });

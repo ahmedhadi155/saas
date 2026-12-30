@@ -64,10 +64,11 @@ test("نشر تجريبي: يعمل بلا مفاتيح، وقاعدته منف�
 
 test("نشر حقيقي: يرفض التشغيل بلا مفتاح أو إيميل، ويحفظ نسخة عند التشغيل", async (t) => {
   const d = tmp(t);
-  const [a, b] = [boot({ DATA_DIR: d }), boot({ DATA_DIR: d, ANTHROPIC_API_KEY: "k" })];
+  const [a, b, c] = [boot({ DATA_DIR: d }), boot({ DATA_DIR: d, ANTHROPIC_API_KEY: "k" }), boot({ DATA_DIR: d, ANTHROPIC_API_KEY: "k", SMTP_HOST: "smtp.example" })];
+  assert.notEqual(await c.exit, 0); assert.match(c.out(), /CONTACT_EMAIL/);
   assert.notEqual(await a.exit, 0); assert.match(a.out(), /ANTHROPIC_API_KEY/);
   assert.notEqual(await b.exit, 0); assert.match(b.out(), /SMTP_HOST/);
-  const s = boot({ DATA_DIR: d, PORT: "3198", ANTHROPIC_API_KEY: "k", SMTP_HOST: "smtp.example", MAIL_FROM: "a@bon.example", PUBLIC_URL: "https://bon.example" });
+  const s = boot({ DATA_DIR: d, PORT: "3198", ANTHROPIC_API_KEY: "k", SMTP_HOST: "smtp.example", CONTACT_EMAIL: "help@bon.example", MAIL_FROM: "a@bon.example", PUBLIC_URL: "https://bon.example" });
   t.after(() => { s.p.kill("SIGKILL"); });
   await s.ready("http://127.0.0.1:3198/healthz");
   await new Promise((r) => setTimeout(r, 400));

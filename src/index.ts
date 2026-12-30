@@ -23,7 +23,7 @@ const need = (k: string) => { if (!env[k]) throw new Error(`ناقص ${k} في �
 const needUrl = () => { if (!publicUrl) throw new Error("ناقص PUBLIC_URL في ملف .env"); return publicUrl; };
 
 // على الإنترنت، بدون مفتاح لا يعمل شيء، وبدون إيميل يقدر أي أحد يستهلك رصيد Claude بحسابات وهمية
-if (env.NODE_ENV === "production" && !demo) { need("ANTHROPIC_API_KEY"); need("SMTP_HOST"); }
+if (env.NODE_ENV === "production" && !demo) { need("ANTHROPIC_API_KEY"); need("SMTP_HOST"); need("CONTACT_EMAIL"); }
 
 function setupMail(): Mailer | null {
   if (demo) return new ConsoleMailer();
@@ -57,7 +57,7 @@ const mailer = setupMail();
 const orders = new Orders(db, demo ? new DemoBrain() : new ClaudeBrain(), limit, proLimit);
 orders.recover();
 if (billing) setInterval(() => void billing.sweep(), 5 * 60e3).unref();
-const server = createApp(db, { orders, demo, limit, proLimit, billing, mailer, publicUrl, requireVerified: !demo && mailer !== null, secureCookies: env.SECURE_COOKIES === "1", trustProxy })
+const server = createApp(db, { orders, demo, limit, proLimit, billing, contact: env.CONTACT_EMAIL, owner: env.OWNER_NAME, mailer, publicUrl, requireVerified: !demo && mailer !== null, secureCookies: env.SECURE_COOKIES === "1", trustProxy })
   .listen(port, (err?: Error) => {
     if (err) throw err;
     console.log(`بون يعمل على http://localhost:${port}${demo ? " (وضع تجريبي: أجوبة ثابتة)" : ""}. الدفع: ${demo ? "تجريبي" : (billing?.provider ?? "غير مفعّل")}. الإيميل: ${demo ? "ينطبع هنا" : mailer ? "مفعّل" : "غير مفعّل، فلا تأكيد ولا استرجاع كلمة سر"}`);
