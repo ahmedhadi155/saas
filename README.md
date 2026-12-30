@@ -82,7 +82,7 @@ npm start              # http://localhost:3000
 
 1. افتح حساباً في https://render.com واربطه بـ GitHub.
 2. اختر New ثم Blueprint، واختر هذا المستودع.
-3. عندما يطلب قيمة `DEMO` اكتب `1`، ثم وافق على النشر.
+3. وافق على النشر. يبدأ بالوضع التجريبي لأن `DEMO` قيمته `1` في `render.yaml`.
 4. افتح رابط `onrender.com` وسجّل حساباً. ستجد في Logs سطر `[بروكسي]`: أضف `TRUST_PROXY` بالعدد المكتوب فيه من صفحة Environment. لا تتجاوز هذه الخطوة، وإلا قد يُحسب كل الزوار شخصاً واحداً ويُقفل الدخول على الجميع.
 
 **2. اربط النطاق**
@@ -91,7 +91,7 @@ npm start              # http://localhost:3000
 
 **3. شغّله حقيقياً**
 
-من صفحة Environment أضف `ANTHROPIC_API_KEY` و`PUBLIC_URL` و`SMTP_HOST` و`SMTP_PORT` و`SMTP_USER` و`SMTP_PASS` و`MAIL_FROM` و`CONTACT_EMAIL` و`OWNER_NAME`، وغيّر `DEMO` إلى `0`. الخادم يرفض التشغيل إذا نقص المفتاح أو الإيميل ويكتب السبب في Logs. بعد أن يعمل، أضف إعدادات الدفع.
+من صفحة Environment أضف `ANTHROPIC_API_KEY` و`PUBLIC_URL` و`SMTP_HOST` و`SMTP_PORT` و`SMTP_USER` و`SMTP_PASS` و`MAIL_FROM` و`CONTACT_EMAIL` و`OWNER_NAME`، ثم غيّر `DEMO` إلى `"0"` في `render.yaml` وارفع التعديل. الخادم يرفض التشغيل إذا نقص المفتاح أو الإيميل ويكتب السبب في Logs. بعد أن يعمل، أضف إعدادات الدفع.
 
 استعمل منفذ SMTP رقم 587 أو 465، لأن 25 مغلق.
 
