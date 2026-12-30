@@ -30,4 +30,13 @@ services:
       # عدد البروكسيات أمام الخادم، من سطر [بروكسي] في Logs. قد يتغير عند ربط نطاق خاص، فراجع السطر بعدها
       - key: TRUST_PROXY
         value: "2"
-      # المفاتيح وإعدادات الإيميل تُضاف من لوحة Render، ولا تُكتب هنا لأن المستودع عام
+      # قيم علنية تظهر أصلاً للزبائن في صفحات الموقع ورسائله
+      - key: SMTP_USER
+        value: ahmedhadiiq511@gmail.com
+      - key: MAIL_FROM
+        value: "بون <ahmedhadiiq511@gmail.com>"
+      - key: CONTACT_EMAIL
+        value: ahmedhadiiq511@gmail.com
+      - key: OWNER_NAME
+        value: "احمد هادي"
+      # السرّيان ANTHROPIC_API_KEY وSMTP_PASS يُضافان من لوحة Render فقط، ولا يُكتبان هنا لأن المستودع عام
