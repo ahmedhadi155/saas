@@ -31,6 +31,9 @@ services:
       - key: TRUST_PROXY
         value: "2"
       # قيم علنية تظهر أصلاً للزبائن في صفحات الموقع ورسائله
+      # 587 انقطع من Render، و465 مسموح أيضاً على الخدمات المدفوعة. نتيجة الفحص تظهر في Logs بسطر [إيميل]
+      - key: SMTP_PORT
+        value: "465"
       - key: SMTP_USER
         value: ahmedhadiiq511@gmail.com
       - key: MAIL_FROM
